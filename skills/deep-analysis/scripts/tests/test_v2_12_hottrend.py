@@ -224,9 +224,9 @@ def test_get_hot_mentions_matches_by_name(isolated_cache):
         hottrend._cache_set(p, [])
 
     # 预测：weibo 命中 1（全名）· zhihu 命中 0 · baidu 命中 1（简称"茅台"）
-    r = get_hot_mentions("贵州茅台")
+    r = get_hot_mentions("贵州茅台", extra_keywords=["茅台"])
     assert r["stock_name"] == "贵州茅台"
-    assert "茅台" in r["keywords_used"]  # 前 2 字会被加
+    assert "茅台" in r["keywords_used"]  # 显式传入别名才会纳入匹配
     assert r["total_hits"] >= 2, f"expected >=2 hits, got {r}"
     assert r["by_platform_count"]["weibo"] == 1
     assert r["by_platform_count"]["zhihu"] == 0
@@ -247,7 +247,7 @@ def test_get_hot_mentions_handles_platform_failure(isolated_cache):
         raise Exception("503 Service Unavailable")
 
     with patch("requests.get", side_effect=_fake_get):
-        r = get_hot_mentions("贵州茅台")
+        r = get_hot_mentions("贵州茅台", extra_keywords=["茅台"])
 
     # weibo 应该命中（走 cache）· 其他平台 error 但不抛
     assert r["total_hits"] >= 1

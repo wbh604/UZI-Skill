@@ -272,9 +272,9 @@ def apply_style_weights(panel_investors: list[dict],
     total_weighted = total_weight = 0.0
     total_weighted_old = total_weight_old = 0.0
     for dim_key, d in (dims_scored.get("dimensions") or {}).items():
-        if not isinstance(d, dict):
+        if not isinstance(d, dict) or d.get("score") is None:
             continue
-        score = float(d.get("score", 0))
+        score = float(d["score"])
         base_w = float(d.get("weight", 1))
         mult = dim_mults.get(dim_key, 1.0)
         w = base_w * mult

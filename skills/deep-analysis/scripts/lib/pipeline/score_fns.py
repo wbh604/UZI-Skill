@@ -21,6 +21,7 @@ rrt.py 仍 re-export 这些函数 (from lib.pipeline.score_fns import *)· 所�
 from __future__ import annotations
 
 from lib.panel_status import summarize_abstentions
+from lib.trap_evidence import trap_assessment
 from lib.panel_evidence import merge_investor_overrides, normalize_abstention
 from lib.capital_flow_history import window_net
 
@@ -252,8 +253,10 @@ def score_dimensions(raw: dict) -> dict:
     out["17_sentiment"] = {"score": score_17, "weight": 3,
                             "label": f"雪球热度上榜 {len(hot_rank)} 次"}
 
-    # 18 · 杀猪盘 (stub → safe by default, 9 分)
-    out["18_trap"] = {"score": 9, "weight": 5, "label": "🟢 未发现推广痕迹"}
+    # 18 · 只采纳有依据的评分；缺证不计入总分权重。
+    trap_score, trap_label = trap_assessment(_get("18_trap"))
+    out["18_trap"] = {"score": trap_score, "weight": 5 if trap_score is not None else 0,
+                      "label": trap_label, "data_status": "unknown" if trap_score is None else "observed"}
 
     # 19 · 实盘赛
     contests = _get("19_contests")
@@ -267,7 +270,7 @@ def score_dimensions(raw: dict) -> dict:
                            "reasons_pass": [f"{xq_total} 个雪球组合持有"] if xq_total else []}
 
     # Overall fundamental score
-    total_weighted = sum(v["score"] * v["weight"] for v in out.values())
+    total_weighted = sum(v["score"] * v["weight"] for v in out.values() if v["score"] is not None)
     total_weight = sum(v["weight"] for v in out.values())
     fundamental = (total_weighted / total_weight * 10) if total_weight else 0
 
@@ -781,15 +784,16 @@ def _auto_summarize_dim(dim_key: str, label: str, dim: dict, score: float) -> st
 
     if dim_key == "18_trap":
         # v2.7.1: 字段名其实是 signals_hit_count（不是 hit_signals_count），修；显示 8 信号扫描结果
-        level = _v("trap_level", "level")
-        n_signals = data.get("signals_hit_count", data.get("hit_signals_count", 0))
+        assessed, level = trap_assessment(data)
+        if assessed is None:
+            return f"{label}：{level}。没有足够的有效样本支持安全或风险结论。"
         scanned = data.get("signals_hit", "?/8")
         rec = _v("recommendation")
         detail = data.get("signals_hit_detail") or []
         if detail:
             kws = [s.get("name", "") for s in detail[:3]]
             return f"{label}：{level} · 8 信号扫描命中 {scanned}（{('、'.join(kws))}）· 建议：{rec}"
-        return f"{label}：{level} · 8 信号扫描命中 {scanned}（已扫 ddgs 24 条搜索结果）· 建议：{rec}"
+        return f"{label}：{level} · 8 信号扫描命中 {scanned}（有效样本 {data.get('usable_sample_count', '未记录')} 条）· 建议：{rec}"
 
     if dim_key == "19_contests":
         # v2.7.1: 字段名是 summary.xueqiu_cubes_total，不是 contests_count；要看 login_required
@@ -1201,7 +1205,7 @@ def generate_synthesis(raw: dict, dims_scored: dict, panel: dict, agent_analysis
     risks = list(agent_risks) if agent_risks else []
     if not risks:
         for key, dim in dims_scored["dimensions"].items():
-            if dim["score"] <= 4:
+            if dim["score"] is not None and dim["score"] <= 4:
                 reasons = dim.get("reasons_fail", [])
                 if reasons:
                     risks.extend(reasons[:1])

@@ -212,6 +212,11 @@ def _dynamic_industry_overview(industry: str) -> dict:
 
 
 def main(industry: str) -> dict:
+    from lib.industry_mapping import UNKNOWN_INDUSTRIES
+    industry = industry.strip() if isinstance(industry, str) else ""
+    if industry in UNKNOWN_INDUSTRIES:
+        return {"data": {"industry": None, "cninfo_metrics": {}},
+                "source": "unknown_industry", "fallback": True}
     # v2.9 · 优先级
     #   1. INDUSTRY_ESTIMATES 硬编码（手工策展的 7 个高频行业保留做 anchor）
     #   2. search_trusted 动态查权威域（236 个未覆盖行业的兜底）

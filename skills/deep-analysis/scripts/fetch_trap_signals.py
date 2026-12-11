@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 from lib import data_sources as ds
 from lib.market_router import parse_ticker
 from lib.web_search import search
+from lib.trap_evidence import UNKNOWN_TRAP_LEVEL
 
 
 SIGNALS = [
@@ -54,25 +56,45 @@ SIGNALS = [
 
 
 def main(ticker_or_name: str) -> dict:
-    # If ticker, resolve to name
-    name = ticker_or_name
-    if ticker_or_name.replace(".", "").replace("SZ", "").replace("SH", "").isdigit():
+    name = ticker_or_name.strip()
+    if re.fullmatch(r"\d{4,6}(?:[.](?:SH|SZ|BJ|HK))?", name, re.I):
         try:
-            ti = parse_ticker(ticker_or_name)
-            basic = ds.fetch_basic(ti)
-            name = basic.get("name") or ti.code
+            ti = parse_ticker(name)
+            name = str(ds.fetch_basic(ti).get("name") or "").strip()
         except Exception:
-            pass
+            name = ""
+
+    def refers_to_name(title_and_body):
+        if not name or not any(char.isalpha() for char in name.split(".")[0]):
+            return False
+        if name.isascii():
+            return bool(re.search(r"(?<![0-9A-Za-z])" + re.escape(name) +
+                                  r"(?![0-9A-Za-z])", title_and_body, re.I))
+        return name in title_and_body
 
     hit_signals = []
     all_snippets = {}
+    usable_samples = 0
+    covered_signals = 0
     for sig in SIGNALS:
         combined_bodies = []
         for q_template in sig["queries"][:1]:  # 1 query per signal to save search calls
             q = q_template.format(name=name)
-            res = search(q, max_results=3)
-            valid = [r for r in res if "error" not in r]
-            combined_bodies.extend(r.get("body", "") for r in valid)
+            try:
+                res = search(q, max_results=3) if name else []
+            except Exception:
+                res = []
+            valid = []
+            for result in res if isinstance(res, list) else []:
+                if not isinstance(result, dict) or result.get("error") or result.get("_budget_exceeded"):
+                    continue
+                title = str(result.get("title") or "").strip()
+                body = str(result.get("body") or "").strip()
+                if body and refers_to_name(f"{title} {body}"):
+                    valid.append({"title": title, "body": body, "url": str(result.get("url") or "")})
+            usable_samples += len(valid)
+            covered_signals += bool(valid)
+            combined_bodies.extend(r["body"] for r in valid)
             all_snippets.setdefault(f"signal_{sig['id']}", []).extend(
                 {"title": r.get("title", "")[:80], "body": r.get("body", "")[:180], "url": r.get("url", "")}
                 for r in valid[:2]
@@ -89,10 +111,15 @@ def main(ticker_or_name: str) -> dict:
             })
 
     n_hits = len(hit_signals)
-    if n_hits <= 1:
-        level = "🟢 安全"
-        score = 9
-        recommendation = "数据正常，未发现明显推广痕迹。"
+    status = ("complete" if covered_signals == len(SIGNALS)
+              else "partial" if usable_samples else "no_samples")
+    if n_hits == 0:
+        if status == "complete":
+            level, score = "🟢 样本中未见明显推广", 9
+            recommendation = "有效样本未命中规则，不代表证券安全。"
+        else:
+            level, score = UNKNOWN_TRAP_LEVEL, None
+            recommendation = "有效的证券相关样本不足，不能据此判断风险。"
     elif n_hits <= 3:
         level = "🟡 注意"
         score = 7
@@ -111,16 +138,19 @@ def main(ticker_or_name: str) -> dict:
         "data": {
             "trap_level": level,
             "trap_score": score,
+            "search_status": status,
+            "usable_sample_count": usable_samples,
+            "signals_with_samples": covered_signals,
             "signals_hit": f"{n_hits}/8",
             "signals_hit_count": n_hits,
             "signals_hit_detail": hit_signals,
             "recommendation": recommendation,
             "evidence_count": sum(len(s.get("evidence_kws", [])) for s in hit_signals),
-            "high_risk_kw": ", ".join(s["name"] for s in hit_signals[:3]) if hit_signals else "未发现",
+            "high_risk_kw": ", ".join(s["name"] for s in hit_signals[:3]) if hit_signals else ("未命中" if status == "complete" else "证据不足"),
             "snippets": all_snippets,
         },
         "source": "web_search:ddgs + 8-signal keyword scan",
-        "fallback": False,
+        "fallback": status != "complete",
     }
 
 

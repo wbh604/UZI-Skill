@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +22,13 @@ def _fake_yfinance(monkeypatch, ticker_obj):
 
 def test_us_financials_keeps_ttm_separate_from_annual_history(monkeypatch):
     import fetch_financials
+
+    class FixtureClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 6, 15, tzinfo=tz)
+
+    monkeypatch.setattr(fetch_financials, "datetime", FixtureClock)
 
     annual = pd.DataFrame(
         {

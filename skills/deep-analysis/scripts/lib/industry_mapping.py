@@ -248,6 +248,9 @@ def _first_meaningful_prefix(s: str, n: int = 2) -> str:
     return s[:n]
 
 
+UNKNOWN_INDUSTRIES = {"", "综合", "未知", "未分类", "—", "--"}
+
+
 def resolve_csrc_industry(sw_industry: str, df):
     """从 cninfo 证监会行业分类 DataFrame 里找匹配 sw_industry 的那一行。
 
@@ -266,7 +269,8 @@ def resolve_csrc_industry(sw_industry: str, df):
     """
     if df is None or not hasattr(df, "empty") or df.empty:
         return None
-    if not sw_industry:
+    sw_industry = sw_industry.strip() if isinstance(sw_industry, str) else ""
+    if sw_industry in UNKNOWN_INDUSTRIES:
         return None
     if "行业名称" not in df.columns:
         return None
@@ -281,19 +285,19 @@ def resolve_csrc_industry(sw_industry: str, df):
             return matches.iloc[0]
         # 硬映射表里的目标名在这份 df 里找不到（不太可能，但做兜底）
         # 用 contains 找最接近的
-        matches = df[names.str.contains(target_csrc[:4], na=False)]
+        matches = df[names.str.contains(target_csrc[:4], na=False, regex=False)]
         if not matches.empty:
             return matches.iloc[0]
 
     # ── 策略 2: 申万名整体作为子串 ──
-    matches = df[names.str.contains(sw_industry, na=False)]
+    matches = df[names.str.contains(sw_industry, na=False, regex=False)]
     if not matches.empty:
         return matches.iloc[0]
 
     # ── 策略 3: 去掉高碰撞前缀后 fuzzy ──
     safe_prefix = _first_meaningful_prefix(sw_industry, n=2)
     if safe_prefix and safe_prefix not in HIGH_COLLISION_TOKENS:
-        matches = df[names.str.contains(safe_prefix, na=False)]
+        matches = df[names.str.contains(safe_prefix, na=False, regex=False)]
         if not matches.empty:
             return matches.iloc[0]
 

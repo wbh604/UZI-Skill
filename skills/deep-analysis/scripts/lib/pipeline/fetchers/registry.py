@@ -190,7 +190,7 @@ FETCHER_REGISTRY: dict[str, type] = {
         legacy_module="fetch_industry",
         required=[],
         optional=["industry", "growth", "tam", "penetration", "industry_pe", "industry_pb", "cninfo_metrics"],
-        args_fn=lambda t, r: (r.get("0_basic", {}).get("data", {}).get("industry", "") or "综合",),
+        args_fn=lambda t, r: ((r.get("0_basic", {}).get("data") or {}).get("industry"),),
         depends_on=["0_basic"],
     ),
 

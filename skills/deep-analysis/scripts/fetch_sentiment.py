@@ -12,7 +12,11 @@ from lib.web_search import search
 def main(ticker: str) -> dict:
     ti = parse_ticker(ticker)
     basic = ds.fetch_basic(ti)
-    name = basic.get("name") or ti.code
+    name = str(basic.get("name") or "").strip()
+    if not any(char.isalpha() for char in name.split(".")[0]):
+        return {"ticker": ti.full, "data": {"sentiment_data_available": False,
+                "sentiment_label": "缺少证券名称，未进行舆情匹配"},
+                "source": "identity_unverified", "fallback": True}
 
     # Query each platform separately
     platforms = {
@@ -58,7 +62,7 @@ def main(ticker: str) -> dict:
     big_v_count = sum(1 for kw in ["万粉", "百万", "博主", "专家"] if kw in big_v_text)
 
     # v2.12 · 6 平台热榜命中检测（补 ddgs 盲区：weibo/zhihu/baidu/douyin/toutiao/bilibili）
-    # get_hot_mentions 内部自动派生简称（"贵州茅台" → 同时匹配"贵州"和"茅台"）
+    # 仅按已识别名称匹配，避免数字碎片和猜测简称。
     hot_trend_mentions: dict = {}
     try:
         from lib.hottrend import get_hot_mentions

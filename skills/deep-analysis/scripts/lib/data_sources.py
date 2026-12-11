@@ -860,6 +860,8 @@ def _fetch_basic_hk(ti: TickerInfo) -> dict:
     # v2.6 · QUATERNARY · Tencent qt 兜底（HK price 在前 3 层都缺时常发生）
     if not out.get("price"):
         qt = _fetch_price_tencent_qt("H", code5)
+        if qt.get("name") and not out.get("name"):
+            out["name"] = qt["name"]
         if qt.get("price"):
             out["price"] = qt["price"]
             out["change_pct"] = out.get("change_pct") or qt.get("change_pct")
@@ -1088,8 +1090,8 @@ def _kline_hk_chain(ti: TickerInfo, period: str, start: str, adjust: str) -> lis
 
     之前只有 ak.stock_hk_hist 一条路径（东财 push2his），GFW/代理丢包时直接 0 根。
     补齐 3 条后备：
-      1. ak.stock_hk_hist       (东财 push2, 原主路径)
-      2. ak.stock_hk_daily      (新浪, 覆盖全部港股, IPO 至今)
+      1. ak.stock_hk_hist_em    (东财; 兼容旧 stock_hk_hist)
+      2. ak.stock_hk_hist_sina  (新浪; 日线兼容旧 stock_hk_daily)
       3. yfinance 0700.HK       (海外镜像, 补最后兜底)
     """
     code5 = ti.code.zfill(5)
@@ -1098,7 +1100,8 @@ def _kline_hk_chain(ti: TickerInfo, period: str, start: str, adjust: str) -> lis
     # ── 1. akshare 东财
     if ak:
         try:
-            df = _retry(lambda: ak.stock_hk_hist(symbol=code5, period=period, start_date=start, adjust=adjust), attempts=2)
+            provider = getattr(ak, "stock_hk_hist_em", None) or getattr(ak, "stock_hk_hist")
+            df = _retry(lambda: provider(symbol=code5, period=period, start_date=start, adjust=adjust), attempts=2)
             if df is not None and len(df) > 0:
                 rows = clean_kline_rows(df.to_dict("records"))
                 if rows:
@@ -1110,7 +1113,13 @@ def _kline_hk_chain(ti: TickerInfo, period: str, start: str, adjust: str) -> lis
     # ── 2. akshare 新浪
     if ak:
         try:
-            df = _retry(lambda: ak.stock_hk_daily(symbol=code5, adjust="qfq" if adjust == "qfq" else ""), attempts=2)
+            provider = getattr(ak, "stock_hk_hist_sina", None)
+            if provider:
+                df = _retry(lambda: provider(symbol=code5, period=period, adjust=adjust), attempts=2)
+            elif period == "daily":
+                df = _retry(lambda: ak.stock_hk_daily(symbol=code5, adjust=adjust), attempts=2)
+            else:
+                df = None
             if df is not None and len(df) > 0:
                 # Sina 返回 date/open/high/low/close/volume/amount，归一到东财中文列
                 if start:

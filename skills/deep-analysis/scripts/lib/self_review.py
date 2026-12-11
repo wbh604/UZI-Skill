@@ -54,9 +54,17 @@ def check_industry_mapping_sanity(ctx: dict) -> list[Issue]:
     """BUG#R10 class · 行业被错误映射到高碰撞类别"""
     issues = []
     basic = _get_dim(ctx, "0_basic")
-    ind = basic.get("industry", "")
+    from lib.industry_mapping import UNKNOWN_INDUSTRIES
+    ind = str(basic.get("industry") or "").strip()
     ind_metrics = _get_dim(ctx, "7_industry").get("cninfo_metrics") or {}
-    matched = ind_metrics.get("industry_name_match", "")
+    matched = str(ind_metrics.get("industry_name_match") or "")
+    if ind in UNKNOWN_INDUSTRIES:
+        if matched:
+            issues.append(Issue(severity="critical", category="industry", dim="7_industry",
+                                issue="行业未知，不应使用推定的行业数据。",
+                                evidence=f"industry={ind!r}, matched={matched!r}",
+                                suggested_fix="重抓证券行业，或标注缺失并去掉行业对标。"))
+        return issues
 
     # 已知的高碰撞错位：工业金属 不该映射到 农副食品加工
     COLLISION_REDFLAGS = [

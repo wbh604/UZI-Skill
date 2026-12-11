@@ -42,7 +42,7 @@ FETCHER_MAP = [
     ("fetch_peers",           "4_peers",        lambda t, r: (t,)),
     ("fetch_chain",           "5_chain",        lambda t, r: (t,)),
     ("fetch_research",        "6_research",     lambda t, r: (t,)),
-    ("fetch_industry",        "7_industry",     lambda t, r: (r.get("0_basic", {}).get("data", {}).get("industry", "") or "综合",)),
+    ("fetch_industry",        "7_industry",     lambda t, r: ((r.get("0_basic", {}).get("data") or {}).get("industry"),)),
     ("fetch_materials",       "8_materials",    lambda t, r: (t,)),
     ("fetch_futures",         "9_futures",      lambda t, r: ((r.get("0_basic", {}).get("data") or {}).get("industry") or "综合",
                                                               (r.get("8_materials", {}).get("data") or {}).get("materials_detail") or None,)),

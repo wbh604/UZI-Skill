@@ -24,7 +24,8 @@ import json
 import math
 import sys
 import traceback
-from datetime import datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import akshare as ak  # type: ignore
 from lib import data_sources as ds
@@ -43,7 +44,7 @@ def _to_float(v) -> float:
 def _to_float_or_none(v) -> float | None:
     """Parse a numeric cell while preserving a legitimate zero."""
     try:
-        if v in (None, "", "--", "-"):
+        if v is None or str(v).strip() in ("", "--", "-"):
             return None
         parsed = float(str(v).replace(",", "").replace("%", ""))
         return parsed if math.isfinite(parsed) else None
@@ -254,6 +255,70 @@ def _apply_operating_cash_flow(out: dict, df_cf) -> None:
         out.setdefault("financial_health", {})["fcf_margin"] = round(ratio * 100, 1)
 
 
+def _a_share_balance_sheet(df, as_of: date | None = None) -> dict:
+    """Use one eligible statement row. Amounts are in CNY 100 million."""
+    import pandas as pd
+
+    if df is None or df.empty or "REPORT_DATE" not in df.columns:
+        return {}
+    cutoff = as_of or datetime.now(ZoneInfo("Asia/Shanghai")).date()
+
+    def parse_day(value):
+        return pd.to_datetime(str(value), errors="coerce", format="mixed", utc=True)
+
+    rows = df.copy()
+    rows["_report"] = rows["REPORT_DATE"].map(parse_day)
+    valid = rows["_report"].notna() & (rows["_report"].dt.date <= cutoff)
+    notice_col = next((key for key in ("NOTICE_DATE", "PUBLISH_DATE") if key in rows), None)
+    if notice_col:
+        rows["_notice"] = rows[notice_col].map(parse_day)
+        valid &= rows["_notice"].notna() & (rows["_notice"].dt.date <= cutoff)
+    elif as_of is not None:
+        return {}  # A historical cutoff requires publication evidence.
+    rows = rows.loc[valid]
+    if rows.empty:
+        return {}
+    newest = rows.loc[rows["_report"].eq(rows["_report"].max())]
+    if notice_col:
+        newest = newest.loc[newest["_notice"].eq(newest["_notice"].max())]
+    fields = {
+        "cash": ("MONETARYFUNDS",),
+        "total_liabilities": ("TOTAL_LIABILITIES",),
+        "equity": ("TOTAL_PARENT_EQUITY",),
+    }
+    debt_fields = {
+        "short_borrowings": ("SHORT_LOAN",),
+        "long_borrowings": ("LONG_LOAN",),
+        "bonds_payable": ("BOND_PAYABLE",),
+        "current_portion": ("NONCURRENT_LIAB_1YEAR",),
+        "lease_liabilities": ("LEASE_LIAB", "LEASE_LIABILITIES"),
+    }
+
+    def same_value(aliases):
+        for key in aliases:
+            if key in newest:
+                values = {_to_float_or_none(value) for value in newest[key]}
+                if values != {None}:
+                    return values.pop() if len(values) == 1 else None
+        return None
+
+    result = {"balance_sheet_date": newest["_report"].iloc[0].date().isoformat()}
+    if notice_col:
+        result["balance_sheet_notice_date"] = newest["_notice"].iloc[0].date().isoformat()
+    for name, aliases in fields.items():
+        value = same_value(aliases)
+        if value is not None:
+            result[name] = round(value / 1e8, 2)
+    debt = {key: same_value(aliases) for key, aliases in debt_fields.items()}
+    result["debt_components_yi"] = {key: round(value / 1e8, 2) for key, value in debt.items()
+                                    if value is not None and value >= 0}
+    result["debt_missing_components"] = [key for key, value in debt.items() if value is None or value < 0]
+    if not result["debt_missing_components"]:
+        result["total_debt"] = round(sum(debt.values()) / 1e8, 2)
+        result["debt_basis"] = "reported_borrowings_bonds_current_portion_leases"
+    return result
+
+
 def _fetch_a_share(ti) -> dict:
     out: dict = {}
     code = ti.code
@@ -329,30 +394,6 @@ def _fetch_a_share(ti) -> dict:
             if health:
                 out["financial_health"] = health
 
-            # v3.9.4 · 资产负债表 → total_debt/cash/equity（此前恒缺 → DCF 净债桥=0）
-            # 接口参考 stock_web._fetch_quarterly：ak.stock_balance_sheet_by_report_em
-            # MONETARYFUNDS(货币资金)/TOTAL_LIABILITIES(总负债)/TOTAL_PARENT_EQUITY(归母净资产)
-            try:
-                df_bs = ak.stock_balance_sheet_by_report_em(
-                    symbol=f"{'SH' if ti.full.endswith('SH') else 'SZ'}{code}"
-                )
-                if df_bs is not None and not df_bs.empty:
-                    _bs_last = df_bs.iloc[-1]
-                    _bs_add = {}
-                    for _src, _dst in (
-                        ("MONETARYFUNDS", "cash"),
-                        ("TOTAL_LIABILITIES", "total_debt"),
-                        ("TOTAL_PARENT_EQUITY", "equity"),
-                    ):
-                        if _src in df_bs.columns:
-                            _v = _to_float(_bs_last.get(_src))
-                            if _v:
-                                _bs_add[_dst] = round(_v / 1e8, 2)
-                    if _bs_add:
-                        out.setdefault("financial_health", {}).update(_bs_add)
-            except Exception as e:
-                out["_balance_sheet_error"] = str(e)[:80]
-
             # Net margin / ROE 汇总 summary strings
             if "加权净资产收益率(%)" in df_ind.columns:
                 out["roe"] = f"{_to_float(last_annual['加权净资产收益率(%)']):.1f}%"
@@ -388,6 +429,17 @@ def _fetch_a_share(ti) -> dict:
                 pass
     except Exception as e:
         out["_indicator_error"] = str(e)
+
+    # Balance-sheet availability does not depend on the separate ROE endpoint.
+    try:
+        exchange = ti.full.split(".")[-1].upper()
+        if exchange in {"SH", "SZ", "BJ"}:
+            df_bs = ak.stock_balance_sheet_by_report_em(symbol=f"{exchange}{code}")
+            bs = _a_share_balance_sheet(df_bs)
+            if bs:
+                out.setdefault("financial_health", {}).update(bs)
+    except Exception as e:
+        out["_balance_sheet_error"] = str(e)[:80]
 
     if not out.get("roe_history"):
         mx_roe = _fetch_roe_history_via_mx(code, getattr(ti, "raw", "") or "")

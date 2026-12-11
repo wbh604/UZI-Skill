@@ -81,6 +81,12 @@ def main(industry: str, materials_detail: list | None = None) -> dict:
                     "fallback": False,
                 }
 
+    from lib.industry_mapping import UNKNOWN_INDUSTRIES
+    industry = industry.strip() if isinstance(industry, str) else ""
+    if industry in UNKNOWN_INDUSTRIES:
+        return {"data": {"linked_contract": None, "note": "行业未知，未推断期货关联"},
+                "source": "unknown_industry", "fallback": True}
+
     # Try exact match first
     linked = INDUSTRY_FUTURES.get(industry)
     if linked is None:

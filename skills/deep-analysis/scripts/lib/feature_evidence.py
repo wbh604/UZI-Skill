@@ -39,7 +39,9 @@ def apply_feature_evidence(f: dict, raw: dict) -> dict:
         value = first(basic.get(feature), basic.get(alt))
         f[feature] = _market_cap_to_yi(value) if value is not None else None
     numbers(health, {k: k for k in ("current_ratio", "debt_ratio", "fcf_margin", "roic")})
-    numbers(health, {"total_debt_yi": "total_debt", "cash_yi": "cash", "equity_yi": "equity"})
+    numbers(health, {"cash_yi": "cash", "equity_yi": "equity"})
+    if "net_debt_bridge_complete" not in f:
+        numbers(health, {"total_debt_yi": "total_debt"})
     numbers(fin, {"gross_margin": "gross_margin"})
     numbers(fin.get("dupont") or {}, {
         "dupont_net_margin": "net_margin_pct", "dupont_asset_turnover": "asset_turnover",
@@ -131,7 +133,8 @@ def apply_feature_evidence(f: dict, raw: dict) -> dict:
         if source.get(field) is None or source.get(field) in ("", "—", "N/A"):
             for key in outputs:
                 f[key] = None
-    numbers(data("18_trap"), {"trap_signals_hit": "signals_hit_count"})
+    f["trap_signals_hit"] = (None if f.get("is_safe") is None
+                             else _f(data("18_trap").get("signals_hit_count"), None))
     for key in ("vcp_hint", "is_industry_leader", "no_violations", "insider_net_buy", "gross_margin_expanding"):
         f[key] = None  # No validated calculation/provider for these claims yet.
 
