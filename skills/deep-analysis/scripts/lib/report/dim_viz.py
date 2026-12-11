@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from lib.capital_flow_history import MAIN_NET, net_amount, recent_main_history, trading_date, window_net
 from lib.report.global_peers import render_global_peer_comparison
+from lib.trap_evidence import trap_assessment
 from lib.report.svg_primitives import (
     COLOR_BULL, COLOR_BEAR, COLOR_GOLD, COLOR_CYAN,
     COLOR_BLUE, COLOR_PINK, COLOR_INDIGO, COLOR_MUTED, COLOR_GRID,
@@ -88,8 +89,8 @@ def _viz_trap(raw: dict) -> str:
     hit_str = str(raw.get("signals_hit", "0/8"))
     m = re.search(r'(\d+)', hit_str)
     hit = int(m.group(1)) if m else 0
-    level = raw.get("trap_level", "🟢 安全")
-    lights = svg_signal_lights(hit, 8)
+    score, level = trap_assessment(raw)
+    lights = svg_signal_lights(hit, 8) if score is not None else ""
     return f'{lights}<div style="margin-top:10px;font-family:Fira Sans;font-size:14px;font-weight:700;color:#0f172a">{level}</div>'
 
 

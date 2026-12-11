@@ -351,28 +351,16 @@ def get_hot_mentions(stock_name: str, extra_keywords: list | None = None) -> dic
       "by_platform_count": {"weibo": 1, "zhihu": 2, ...},
     }
     """
-    keywords: list = [stock_name]
-    # 自动派生简称：3 字以上股票名取前 2 字和后 2 字（覆盖"贵州茅台"→"贵州"/"茅台"）
-    if stock_name and len(stock_name) >= 3:
-        keywords.append(stock_name[:2])
-    if stock_name and len(stock_name) >= 4:
-        keywords.append(stock_name[-2:])
-    if extra_keywords:
-        keywords.extend(k for k in extra_keywords if k and k.strip())
-    # 统一去首尾空格 · 去 None · 去空 · 去重保序
-    seen: set = set()
-    cleaned: list = []
-    for k in keywords:
-        if not k or not k.strip():
-            continue
-        ks = k.strip()
-        if len(ks) < 2:  # 单字符噪音太大，过滤
-            continue
-        if ks in seen:
-            continue
-        seen.add(ks)
-        cleaned.append(ks)
-    keywords = cleaned
+    # A code is not a company name (e.g. 99999 must not match “99岁”).
+    # Only use the full supplied name and explicit aliases, never arbitrary slices.
+    keywords = list(dict.fromkeys(
+        value.strip() for value in [stock_name, *(extra_keywords or [])]
+        if isinstance(value, str) and len(value.strip()) >= 2
+        and any(char.isalpha() for char in value.split(".")[0])
+    ))
+    if not keywords:
+        return {"stock_name": stock_name, "platforms_checked": 0, "platforms_ok": 0,
+                "mentions": {}, "total_hits": 0, "by_platform_count": {}, "keywords_used": []}
 
     mentions: dict[str, list] = {}
     by_count: dict[str, int] = {}
@@ -389,7 +377,8 @@ def get_hot_mentions(stock_name: str, extra_keywords: list | None = None) -> dic
         for item in result.items:
             title = item.title if isinstance(item, HotItem) else item.get("title", "")
             for kw in keywords:
-                if kw in title:
+                if (kw.casefold() in title.casefold() if not kw.isascii() else
+                    re.search(r"(?<![A-Za-z0-9])" + re.escape(kw) + r"(?![A-Za-z0-9])", title, re.I)):
                     hits.append(item.to_dict() if isinstance(item, HotItem) else item)
                     break  # 一条只算一次命中
         mentions[platform] = hits

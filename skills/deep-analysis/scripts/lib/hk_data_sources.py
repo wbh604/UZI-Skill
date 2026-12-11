@@ -96,6 +96,10 @@ def fetch_hk_basic(code5: str) -> dict:
                 "auditor": str(row.get("核数师") or ""),
                 "year_end": str(row.get("年结日") or ""),
             })
+            name = _safe_get(df, "公司名称")
+            if isinstance(name, str) and name.strip():
+                out["name"] = out.get("name") or name.strip()
+                out["full_name"] = out.get("full_name") or name.strip()
             # Override description with the longer EM version if present
             if row.get("公司介绍"):
                 out["intro"] = str(row["公司介绍"])

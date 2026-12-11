@@ -61,6 +61,8 @@ def _numeric_series(values) -> list[float]:
 
 
 def trap_color_emoji(level: str) -> tuple[str, str]:
+    if "证据不足" in level or "未评分" in level:
+        return "gray", "⚪"
     if "🟢" in level or "安全" in level:
         return "green", "🟢"
     if "🟡" in level or "注意" in level:
@@ -84,6 +86,8 @@ def _render_dcf_block(dim20: dict) -> str:
 
     if dcf.get("intrinsic_per_share") is None:
         verdict = escape_text(_safe(dcf.get("verdict"), "亏损期自由现金流为负，DCF 无法收敛"))
+        if dcf.get("status") in {"net_debt_unverified", "not_applicable"}:
+            return f'<div class="dcf-block"><p class="muted">DCF 暂不可用：{verdict}。</p></div>'
         return (
             '<div class="dcf-block"><p class="muted">'
             f'DCF 暂不可用：{verdict}。亏损期请结合 PB 分位、LBO 与 Comps 估值交叉判断。'

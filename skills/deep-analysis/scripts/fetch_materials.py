@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 import akshare as ak  # type: ignore
@@ -121,17 +122,21 @@ def _get_material_trend(sina_code: str) -> dict:
 
 
 def main(ticker_or_industry: str) -> dict:
-    industry = ticker_or_industry  # fetch_materials can receive industry
-    # If we got a ticker, look it up
-    if industry.replace(".", "").replace("SZ", "").replace("SH", "").isdigit():
+    from lib.industry_mapping import UNKNOWN_INDUSTRIES
+    industry = ticker_or_industry.strip() if isinstance(ticker_or_industry, str) else ""
+    # Only resolved securities, not bare codes, can provide industry evidence.
+    if re.fullmatch(r"\d{4,6}(?:[.](?:SH|SZ|BJ|HK))?|[A-Z][A-Z0-9-]{0,5}(?:[.](?:US))?", industry):
         try:
             from lib import data_sources as ds
             from lib.market_router import parse_ticker
             ti = parse_ticker(industry)
             basic = ds.fetch_basic(ti)
-            industry = basic.get("industry") or "综合"
+            industry = str(basic.get("industry") or "").strip()
         except Exception:
-            pass
+            industry = ""
+    if industry in UNKNOWN_INDUSTRIES:
+        return {"data": {"industry_resolved": None, "materials_detail": []},
+                "source": "unknown_industry", "fallback": True}
 
     materials = INDUSTRY_MATERIALS.get(industry, [])
     # Try fuzzy match

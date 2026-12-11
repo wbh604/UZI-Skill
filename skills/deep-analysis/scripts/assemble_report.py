@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from lib.cache import read_task_output, market_status  # noqa: E402
+from lib.trap_evidence import trap_assessment
 from lib.report.security import escape_payload, escape_text  # noqa: E402
 
 ROOT = HERE.parent
@@ -243,7 +244,7 @@ def render_dim_card(dim_key: str, dim_score: dict, raw_dim: dict) -> str:
     label = _safe(dim_score.get("label"), "—")
     pass_items = dim_score.get("reasons_pass") or []
     fail_items = dim_score.get("reasons_fail") or []
-    weight = dim_score.get("weight") or meta.get("weight", 3)
+    weight = dim_score.get("weight", meta.get("weight", 3))
     score_cls = _score_class(score)
     score_pct = (score or 0) * 10  # 0-100 scale
     stars = "★" * weight + "☆" * (5 - weight)
@@ -407,7 +408,7 @@ def assemble(ticker: str) -> Path:
     bp = dashboard.get("battle_plan") or {}
     zones = syn.get("buy_zones") or {}
     trap = (raw.get("dimensions", {}).get("18_trap") or {}).get("data") or {}
-    trap_level = trap.get("trap_level") or "🟢 安全"
+    trap_score, trap_level = trap_assessment(trap)
     trap_color, trap_emoji = trap_color_emoji(trap_level)
 
     bull = debate.get("bull") or {}
@@ -452,7 +453,8 @@ def assemble(ticker: str) -> Path:
         "{{TRAP_LEVEL}}": trap_level,
         "{{TRAP_COLOR}}": trap_color,
         "{{TRAP_EMOJI}}": trap_emoji,
-        "{{TRAP_RECOMMENDATION}}": _safe(trap.get("recommendation"), "数据正常，未发现异常推广痕迹"),
+        "{{TRAP_RECOMMENDATION}}": ("有效样本不足，不能据此判断风险。" if trap_score is None
+                                     else _safe(trap.get("recommendation"), "仅为搜索样本判断。")),
         "{{CORE_CONCLUSION}}": _safe(dashboard.get("core_conclusion")),
         "{{DP_TREND}}": _safe(dp.get("trend")),
         "{{DP_PRICE}}": _safe(dp.get("price")),

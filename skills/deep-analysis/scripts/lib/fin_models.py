@@ -83,6 +83,10 @@ def compute_dcf(features: dict, assumptions: dict | None = None) -> dict:
         - shares_outstanding_yi: total share count in 亿股
         - total_debt_yi / cash_yi (optional, for EV bridge)
     """
+    industry = str(features.get("industry") or "").strip()
+    if industry in {"银行", "银行业", "货币金融服务", "商业银行"} or industry.endswith(("银行", "银行业")):
+        return {"method": "DCF", "intrinsic_per_share": None, "safety_margin_pct": None,
+                "status": "not_applicable", "verdict": "银行不适用这套企业自由现金流估值模型"}
     a = {
         "stage1_growth": DEFAULT_STAGE1_GROWTH,
         "stage2_growth": DEFAULT_STAGE2_GROWTH,
@@ -155,6 +159,13 @@ def compute_dcf(features: dict, assumptions: dict | None = None) -> dict:
 
     # Enterprise value → equity value
     enterprise_value = round(pv_explicit + tv_pv, 3)
+    if features.get("net_debt_bridge_complete") is False:
+        reason = "同一期有息债务或货币资金证据不完整，不推算股权价值"
+        return {"method": "DCF", "enterprise_value_yi": enterprise_value,
+                "net_debt_yi": None, "intrinsic_per_share": None,
+                "safety_margin_pct": None, "sensitivity_table": {},
+                "status": "net_debt_unverified", "verdict": reason,
+                "net_debt_bridge_note": reason}
     # v3.9.4 · 净债桥缺失检测：total_debt/cash 都无真实数据时显式标注，
     # 此前静默当 0 → 高杠杆公司股权价值被高估为整个 EV
     _td = _num(features.get("total_debt_yi"))
@@ -164,6 +175,8 @@ def compute_dcf(features: dict, assumptions: dict | None = None) -> dict:
     net_debt = _td - _cash
     equity_value = round(enterprise_value - net_debt, 3)
     _net_debt_note = "" if _has_debt_data else "（净债桥缺失 · EV≈股权价值 · 高杠杆公司会高估）"
+    if features.get("net_debt_bridge_complete") is True:
+        _net_debt_note = "（按披露的借款、应付债券、流动部分及租赁负债估算；货币资金未区分受限资金）"
 
     shares_yi = _num(features.get("shares_outstanding_yi"))
     if shares_yi <= 0:

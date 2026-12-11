@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import math
 from typing import Any
+from lib.trap_evidence import trap_assessment
 
 
 def _f(v, default=0.0) -> float:
@@ -364,8 +365,8 @@ def extract_features(raw: dict, dims: dict) -> dict:
 
     # ─────────────── TRAP ───────────────
     f["trap_signals_hit"] = _f(trap.get("signals_hit_count")) or 0
-    f["trap_level"] = str(trap.get("trap_level", "🟢 安全"))
-    f["is_safe"] = "安全" in f["trap_level"]
+    trap_score, f["trap_level"] = trap_assessment(trap)
+    f["is_safe"] = None if trap_score is None else trap.get("signals_hit_count") == 0
 
     # ─────────────── CONTESTS ───────────────
     summary = contests.get("summary") or {}
@@ -419,7 +420,15 @@ def extract_features(raw: dict, dims: dict) -> dict:
     f["ebitda_yi"] = round(latest_ni / 0.6, 2) if latest_ni > 0 else 0
     # Debt and cash (from financial_health if available; else default)
     health = fin.get("financial_health") or {}
-    f["total_debt_yi"] = _f(health.get("total_debt"), 0) if isinstance(health, dict) else 0
+    if (raw.get("market") or basic.get("market") or "A") == "A":
+        confirmed = health.get("debt_basis") == "reported_borrowings_bonds_current_portion_leases"
+        f["total_debt_yi"] = _f(health.get("total_debt"), None) if confirmed else None
+        f["net_debt_bridge_complete"] = (
+            f["total_debt_yi"] is not None and _f(health.get("cash"), None) is not None
+        )
+        f["balance_sheet_date"] = health.get("balance_sheet_date")
+    else:
+        f["total_debt_yi"] = _f(health.get("total_debt"), 0)
     f["cash_yi"] = _f(health.get("cash"), 0) if isinstance(health, dict) else 0
     f["equity_yi"] = _f(health.get("equity"), 0) if isinstance(health, dict) else 0
     # Gross margin (%) · v3.9.4 · 不再用 net_margin+18 捏造 —— 缺数据时置 0，
@@ -596,7 +605,7 @@ def extract_features(raw: dict, dims: dict) -> dict:
     elif 30 <= _mc < 50:
         _pen["liquidity"] = 0.10
     # 3. 会计/杀猪盘：trap 不安全
-    if not f.get("is_safe", True):
+    if f.get("is_safe") is False:
         _pen["accounting_trap"] = 0.25
     # 4. 治理：质押爆雷
     if f.get("has_pledge_issue"):
