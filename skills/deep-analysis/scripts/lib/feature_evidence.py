@@ -122,7 +122,6 @@ def apply_feature_evidence(f: dict, raw: dict) -> dict:
         (kline, "stage", ("stage_num",)), (kline, "ma_align", ("ma_bull_aligned",)),
         (kline, "macd", ("macd_golden_cross",)),
         (industry, "lifecycle", ("industry_is_growing", "industry_in_decline")),
-        (capital, "holders_trend", ("holders_concentrating",)),
         (capital, "unlock_schedule", ("unlock_pressure_12m",)),
         (gov, "pledge", ("has_pledge_issue",)),
         (events, "event_timeline", ("recent_events_count", "has_positive_catalyst", "has_negative_catalyst")),

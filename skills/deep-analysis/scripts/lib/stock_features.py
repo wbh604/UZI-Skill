@@ -317,8 +317,10 @@ def extract_features(raw: dict, dims: dict) -> dict:
     # ─────────────── CAPITAL FLOW ───────────────
     # Main-flow features are assigned once in apply_feature_evidence.
     f["margin_trend"] = str(capital.get("margin_trend", "—"))
-    f["holders_trend"] = str(capital.get("holders_trend", "—"))
-    f["holders_concentrating"] = "降" in f["holders_trend"]  # 户数下降 = 筹码集中
+    # Old snapshots used a market-wide result and an unverified display string.
+    streak = capital.get("holders_three_quarter_decline")
+    f["holders_trend"] = str(capital.get("holders_trend", "—")) if isinstance(streak, bool) else "—"
+    f["holders_concentrating"] = streak if isinstance(streak, bool) else None
     f["unlock_pressure_12m"] = len(capital.get("unlock_schedule") or [])
 
     # ─────────────── GOVERNANCE ───────────────
