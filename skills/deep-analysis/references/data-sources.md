@@ -189,8 +189,8 @@ Web search identify linked contract → `futures_main_sina` for price.
 | `northbound_20d` 净买入汇总 | 上行 sum |
 | `margin_history` 融资余额 | `stock_margin_detail_szse(date)` / `stock_margin_detail_sse(date)` filter by code |
 | `margin_trend` 趋势描述 | 自算 |
-| `holders_history` 股东户数 | `stock_zh_a_gdhs(symbol=code)` head 8 |
-| `holders_trend` | 自算 连升/连降 |
+| `holder_count_history` 股东户数 | 东方财富 `RPT_HOLDERNUM_DET` 按六位证券代码限页，核对代码与公告日期后，按统计截止日保留最新 8 个季末；非季末另列于 `holder_count_off_quarter` |
+| `holders_trend` / `holders_three_quarter_decline` | 近四个连续季末观测、三次逐季同向变化；缺证不判定。户数变化仅为观察指标，不证明买入方身份 |
 | `main_history` 主力 5 日 | `stock_individual_fund_flow(stock, market)` tail 5 |
 | `main_5d` 汇总 | 上行 sum |
 | `block_trades_recent` 大宗交易 | `stock_dzjy_mrtj(start_date, end_date)` filter |

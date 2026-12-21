@@ -525,12 +525,14 @@ def _viz_capital_flow(raw: dict) -> str:
     block = raw.get("block_trades_recent") or []
     block_summary = f"近期 {len(block)} 笔" if isinstance(block, list) and block else "无近期大宗"
 
-    holders_hist = raw.get("holder_count_history") or []
+    verified_holders = raw.get("holder_count_source") == "eastmoney:RPT_HOLDERNUM_DET"
+    holders_hist = (raw.get("holder_count_history") or []) if verified_holders else []
     holders_vals = [r.get("股东户数-本次", 0) for r in holders_hist[:10] if isinstance(r, dict)] if isinstance(holders_hist, list) else []
 
     north = _mini("东财主力资金（日线）", main_values[::-1], main_5d_summary, COLOR_CYAN)
     margin = _mini("大宗交易", [], block_summary, COLOR_BLUE)
-    holders = _mini("股东户数", holders_vals, raw.get("holders_trend", "—"), COLOR_GOLD)
+    holders = _mini("股东户数", holders_vals[::-1],
+                    raw.get("holders_trend", "季报数据不足") if verified_holders else "待重新采集", COLOR_GOLD)
     main = _mini("融资余额", [], raw.get("margin_trend", "—") if raw.get("margin_trend") != "—" else "数据暂缺", COLOR_MUTED)
 
     viz = f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">{north}{margin}{holders}{main}</div>'

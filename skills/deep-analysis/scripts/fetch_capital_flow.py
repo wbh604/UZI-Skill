@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import akshare as ak  # type: ignore
-from lib import data_sources as ds
+from lib import data_sources as ds, holder_counts
 from lib.cache import cached  # v2.15.3 · TTL cache
 from lib.capital_flow_history import MAIN_NET, net_amount, recent_history, window_net
 from lib.market_router import parse_ticker
@@ -233,9 +233,10 @@ def main(ticker: str) -> dict:
     margin = universe_margin[:5] if universe_margin else []
 
     holders = _safe(
-        lambda: ak.stock_zh_a_gdhs(symbol=ti.code).head(8).to_dict("records"),
-        [],
+        lambda: holder_counts.fetch(ti.code, datetime.now(_CHINA_TZ).date()), [],
     )
+    holder_trend, holder_streak_down = holder_counts.summarize(holders)
+    holders = [row for row in holders if row["股东户数-本次"] is not None]
 
     flow_data = _fetch_main_flow(ti)
 
@@ -333,19 +334,6 @@ def main(ticker: str) -> dict:
             return "—"
         return f"{total / 1e4:+.1f}万" if abs(total) < 1e8 else f"{total / 1e8:+.1f}亿"
 
-    def _holders_trend(h):
-        if not h or len(h) < 2:
-            return "—"
-        last = h[0]  # gdhs 接口通常最新在前
-        prev = h[-1]
-        try:
-            l = float(str(last.get("股东户数", 0)).replace(",", ""))
-            p = float(str(prev.get("股东户数", 0)).replace(",", ""))
-            trend = "3 季连降" if l < p * 0.95 else "3 季连升" if l > p * 1.05 else "基本持平"
-            return trend
-        except Exception:
-            return "—"
-
     return {
         "ticker": ti.full,
         "data": {
@@ -353,8 +341,11 @@ def main(ticker: str) -> dict:
             "northbound_20d": _north_sum_20d(north),
             "margin_recent": margin,
             "margin_trend": f"近 5 日 {len(margin)} 条记录" if margin else "—",
-            "holder_count_history": holders,
-            "holders_trend": _holders_trend(holders),
+            "holder_count_history": [row for row in holders if holder_counts.quarter_end(row) is not None][:8],
+            "holder_count_off_quarter": [row for row in holders if holder_counts.quarter_end(row) is None][:8],
+            "holder_count_source": holder_counts.HOLDER_SOURCE if holders else None,
+            "holders_trend": holder_trend,
+            "holders_three_quarter_decline": holder_streak_down,
             **flow_data,
             "main_20d": _main_sum(flow_data["main_fund_flow_20d"], 20),
             "main_5d": _main_sum(flow_data["main_fund_flow_20d"], 5),
@@ -363,7 +354,7 @@ def main(ticker: str) -> dict:
             "unlock_schedule": unlock_schedule,
             "institutional_history": inst_history,
         },
-        "source": "akshare:multi (north + margin + gdhs + fund_flow + dzjy + restricted_release + fund_hold_detail)",
+        "source": "akshare:multi (north + margin + fund_flow + dzjy + restricted_release + fund_hold_detail)",
         "fallback": False,
     }
 

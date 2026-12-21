@@ -13,7 +13,8 @@ class CapitalFlowRenderer(SectionRenderer):
         main_20d = d.get("main_fund_flow_20d") or []
         north = d.get("northbound") or {}
         margin = d.get("margin_recent") or []
-        holder_hist = d.get("holder_count_history") or []
+        holder_hist = ((d.get("holder_count_history") or [])
+                       if d.get("holder_count_source") == "eastmoney:RPT_HOLDERNUM_DET" else [])
         inst_hist = d.get("institutional_history") or {}
         block_trades = d.get("block_trades_recent") or []
         unlock = d.get("unlock_recent") or []
