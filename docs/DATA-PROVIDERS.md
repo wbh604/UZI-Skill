@@ -76,6 +76,28 @@ export TUSHARE_TOKEN=your_token_here
 
 **限制**: 免费 120 积分够跑 50 次左右；常用接口需 2000+ 分（贡献数据 / 充值）
 
+### 🟢 `wmshare` · 可选治理数据源（A/HK/US，按需 opt-in）
+
+**状态**: 可选依赖，需自行 `pip install wmshare`（未安装时自动不可用、不影响其他源）
+**启用**:
+```bash
+pip install wmshare
+# 可选：注册账号提升额度（匿名公共池也可试用，限流共享）
+export WMSHARE_CLIENT_ID=<AppId> WMSHARE_CLIENT_SECRET=<API Key>
+# 单维度优先：K 线先试 wmshare，失败再回退 akshare/baostock
+export UZI_PROVIDERS_KLINE=wmshare,akshare
+```
+
+**特色**:
+- A 股 / 港股 / 美股统一口径（率=小数、额=元、量=股），返回前做单位与不变量校验
+- 预计算指标（估值分位、ROE、TTM 股息率等）与公告/财报数据面（后续维度逐步接入）
+- 官方远程 MCP 可用（`https://api.winmale.com/v1/mcp`）
+
+**限制**:
+- 按行计 EC（K 线约 60~75 EC/行，单票 120 根 ≈ 7,200–9,000 EC）：先在少数标的试用，不建议全市场批量拉历史
+- 无加密/外汇/欧洲/日韩台/印度市场，无 L2/高频；港美分钟仅 seal 档
+- 默认 provider 顺序不变，需显式 `UZI_PROVIDERS_<DIM>` 启用
+
 ## 未实现但国内能用的 Providers
 
 按 ROI 排，想加随时欢迎 PR：

@@ -193,6 +193,10 @@ def _auto_register():
         from . import direct_http_provider  # noqa
     except Exception:
         pass
+    try:
+        from . import wmshare_provider  # noqa
+    except Exception:
+        pass
 
 
 _auto_register()
