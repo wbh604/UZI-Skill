@@ -26,7 +26,7 @@ Scan the mini-program code below with WeChat to view the skill details. Click th
 [![Methods](https://img.shields.io/badge/Institutional%20Methods-22-red)]()
 [![Tests](https://github.com/wbh604/UZI-Skill/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/wbh604/UZI-Skill/actions/workflows/tests.yml)
 
-**A-share / HK / US deep-analysis engine. 66 investor perspectives × 9 schools × 22 dimensions × 22 institutional methods. Main maintenance on 2026-11-24 prevents invalid price bars from contaminating caches, indicators and reports. The optional rotation tool requires a user-supplied local CSV. Manifest version: v3.9.4.**
+**A-share / HK / US deep-analysis engine. 66 investor perspectives × 9 schools × 22 dimensions × 22 institutional methods. v3.10.0 (2026-12-31) adds optional wmshare K-lines for A/HK/US, strict fallback and separate source caches; includes earlier financial and shareholder-count integrity fixes. The optional rotation tool requires a user-supplied local CSV. Manifest version: v3.10.0.**
 
 [Install](#install) · [Usage](#usage) · [Why Western Investors Should Care](#-why-western-investors-should-care) · [Jury Panel](#-66-investor-jury) · [Methods](#-22-institutional-methods) · [Screenshots](#-what-the-report-looks-like) · [FAQ](#-faq) · [QQ Group](#qq-group)
 
@@ -38,10 +38,11 @@ Scan the mini-program code below with WeChat to view the skill details. Click th
 
 ## Changelog
 
-These maintenance updates are on `main`; they do not represent a new version tag. The manifest remains at `v3.9.4`.
+The current manifest is `v3.10.0`. Earlier main maintenance entries did not have separate version tags.
 
 | Version / Track | Date | Changes |
 | --- | --- | --- |
+| **v3.10.0** | **2026-12-31** | Optional wmshare K-lines for A/HK/US (off by default), exact request semantics, cache isolation; #131 and #133 data integrity fixes. See [provider guide](docs/DATA-PROVIDERS.md). |
 | **main maintenance** | **2026-11-24** | Validate OHLC bars on cache reads and writes, try another source if no valid bars remain, keep missing volume distinct from zero, and reject invalid cached indicator snapshots. No manual cache deletion required. |
 | **main maintenance** | **2026-11-18** | Add a tested [Japanese guide](README_JA.md) and a labeled Sina large-order observation when Eastmoney history is unavailable. Keep the providers separate and exclude Sina observations from scoring. [Data-source verification](docs/capital-flow-sources.md). |
 | **main maintenance** | **2026-11-18** | Adopt the timeout and null-moat fixes from PR #129 and browser reuse from PR #123. Preserve incremental collection and the materials input to futures analysis. Mark missing competitive evidence as unavailable; correct macOS browser paths and validate explicit overrides. **1027 offline tests passed.** [Review record](docs/maintenance-2026-11-18.md). |

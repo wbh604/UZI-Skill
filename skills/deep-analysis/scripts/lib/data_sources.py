@@ -23,7 +23,7 @@ from .cache import (
     TTL_STATIC,
 )
 from .market_router import Market, TickerInfo, parse_ticker
-from .kline_quality import clean_kline_rows
+from .kline_quality import clean_kline_rows, configured_kline_order, kline_provider_signature
 
 try:
     import akshare as ak
@@ -898,8 +898,20 @@ def _fetch_basic_us(ti: TickerInfo) -> dict:
 def fetch_kline(ti: TickerInfo, period: str = "daily", start: str = "20240101", adjust: str = "qfq") -> list[dict]:
     """K-line OHLCV. TTL = 5min during day, naturally serves stale-OK after close."""
     key = f"kline__{ti.code}__{period}__{start}__{adjust}"
+    configured = kline_provider_signature() if ti.market in ("A", "H", "U") else ""
+    if configured:
+        key += "__providers_v1__" + configured
     rows = cached(ti.full, key, lambda: _checked_kline(
         _fetch_kline_impl(ti, period, start, adjust)), ttl=TTL_INTRADAY)
+    if configured and not (isinstance(rows, list) and rows and isinstance(rows[0], dict)
+                           and rows[0].get("_kline_fetch_error")):
+        from .providers import ProviderError
+        from .providers.kline_contract import request_parameters, validate_rows
+        try:
+            _, begin, end, _ = request_parameters(period, start, adjust, ti.market)
+            return validate_rows(rows, begin, end)
+        except ProviderError as exc:
+            return [{"_kline_fetch_error": str(exc)}]
     return _checked_kline(rows)
 
 
@@ -925,11 +937,35 @@ def _fetch_kline_impl(ti: TickerInfo, period: str, start: str, adjust: str) -> l
       5. 新浪直连 quotes HTTP      (no lib)
       6. 腾讯直连 ifzq HTTP        (no lib)
     """
+    if ti.market in ("A", "H", "U") and configured_kline_order():
+        return _kline_configured_chain(ti, period, start, adjust)
     if ti.market == "A":
         return _kline_a_share_chain(ti, period, start, adjust)
     if ti.market == "H":
         return _kline_hk_chain(ti, period, start, adjust)
     return _kline_us_chain(ti)
+
+
+def _kline_configured_chain(ti: TickerInfo, period: str, start: str, adjust: str) -> list[dict]:
+    """Only explicit opt-in changes the normal entry point.
+
+    Append compatible built-in adapters after configured providers; old legacy
+    paths that silently substitute daily/unadjusted history are not safe here.
+    """
+    from .providers import ProviderError, try_chain
+    from .providers.kline_contract import request_parameters, validate_rows
+    method = {"A": "fetch_kline_a", "H": "fetch_kline_hk", "U": "fetch_kline_us"}[ti.market]
+    try:
+        period, begin, end, adjust = request_parameters(period, start, adjust, ti.market)
+        rows, source = try_chain(
+            method, "kline", ti.market, code=ti.full, period=period,
+            start=begin.strftime("%Y%m%d"), adjust=adjust,
+            validate=lambda data: validate_rows(data, begin, end),
+            append_fallbacks=("akshare", "baostock", "tushare"),
+        )
+        return [{**row, "_kline_source": source} for row in rows]
+    except ProviderError as exc:
+        return [{"_kline_fetch_error": str(exc)}]
 
 
 def _kline_a_share_chain(ti: TickerInfo, period: str, start: str, adjust: str) -> list[dict]:
@@ -939,7 +975,8 @@ def _kline_a_share_chain(ti: TickerInfo, period: str, start: str, adjust: str) -
     # ── 1. akshare 东财
     if ak:
         try:
-            df = _retry(lambda: ak.stock_zh_a_hist(symbol=code, period=period, start_date=start, adjust=adjust), attempts=2)
+            provider = getattr(ak, "stock_zh_a_hist_em", None) or getattr(ak, "stock_zh_a_hist")
+            df = _retry(lambda: provider(symbol=code, period=period, start_date=start, adjust=adjust), attempts=2)
             if df is not None and len(df) > 0:
                 rows = clean_kline_rows(df.to_dict("records"))
                 if rows:
@@ -951,7 +988,13 @@ def _kline_a_share_chain(ti: TickerInfo, period: str, start: str, adjust: str) -
     if ak:
         try:
             sina_symbol = ("sh" if ti.full.endswith("SH") else "sz") + code
-            df = _retry(lambda: ak.stock_zh_a_daily(symbol=sina_symbol, start_date=start, adjust="qfq" if adjust == "qfq" else ""), attempts=2)
+            provider = getattr(ak, "stock_zh_a_hist_sina", None)
+            if provider:
+                df = _retry(lambda: provider(symbol=sina_symbol, period=period, start_date=start, adjust=adjust), attempts=2)
+            elif period == "daily":
+                df = _retry(lambda: ak.stock_zh_a_daily(symbol=sina_symbol, start_date=start, adjust=adjust), attempts=2)
+            else:
+                df = None
             if df is not None and len(df) > 0:
                 # Normalize column names to match em format (中文)
                 rename = {"date": "日期", "open": "开盘", "close": "收盘", "high": "最高", "low": "最低", "volume": "成交量", "amount": "成交额"}
@@ -1068,9 +1111,14 @@ def _kline_a_share_chain(ti: TickerInfo, period: str, start: str, adjust: str) -
     try:
         from lib.providers import try_chain, ProviderError as _PE
         try:
+            def valid_bars(data):
+                rows = clean_kline_rows(data)
+                if not rows:
+                    raise _PE("no valid OHLC bars")
+                return rows
             rows, src = try_chain(
                 "fetch_kline_a", dim="kline", market="A",
-                code=code, period=period, start=start, adjust=adjust,
+                code=code, period=period, start=start, adjust=adjust, validate=valid_bars,
             )
             rows = clean_kline_rows(rows)
             if rows:
