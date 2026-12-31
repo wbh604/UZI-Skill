@@ -80,6 +80,15 @@ def list_providers(market: str | None = None, available_only: bool = False) -> l
     return out
 
 
+def configured_order(dim: str) -> str:
+    """Canonical explicit provider order for a dimension; empty when unset."""
+    return ",".join(dict.fromkeys(
+        name.strip().lower()
+        for name in os.environ.get(f"UZI_PROVIDERS_{str(dim).upper()}", "").split(",")
+        if name.strip()
+    ))
+
+
 def get_provider_chain(dim: str, market: str = "A", *, append_fallbacks=()) -> list[Provider]:
     """返回一个给定维度+市场的 provider 优先级链.
 

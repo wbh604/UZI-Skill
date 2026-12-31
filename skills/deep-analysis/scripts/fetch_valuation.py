@@ -222,13 +222,29 @@ def main_safe(ticker: str) -> dict:
         getattr(ti, "raw", "") or basic.get("name") or "",
         basic,
     )
+    source = data.get("_valuation_source") or "basic"
+    try:
+        from lib.providers import configured_order, try_chain
+        from lib.providers.research_contract import validate_valuation_contract
+        if ti.market in ("A", "H", "U") and configured_order("valuation"):
+            method = {"A": "fetch_valuation_a", "H": "fetch_valuation_hk", "U": "fetch_valuation_us"}[ti.market]
+            wm, _src = try_chain(method, "valuation", ti.market, code=ti.full,
+                                 validate=validate_valuation_contract)
+            for field in ("pe", "pb", "pe_quantile", "pb_quantile"):
+                if wm.get(field) not in (None, ""):
+                    data[field] = wm[field]
+            if isinstance(wm.get("pe_history"), list) and wm["pe_history"]:
+                data["pe_history"] = wm["pe_history"]
+            data["_valuation_source"] = "wmshare:indicator.get"
+            source = "wmshare:indicator.get"
+    except Exception:
+        pass
     for field in ("pe", "pb", "pe_quantile", "pb_quantile"):
         data.setdefault(field, "—")
     filled = any(
         data.get(field) not in (None, "", "—")
         for field in ("pe", "pb", "pe_quantile", "pb_quantile")
     )
-    source = data.get("_valuation_source") or "basic"
     return {
         "ticker": ti.full,
         "data": data,
@@ -391,11 +407,30 @@ def main(ticker: str) -> dict:
         if mx_data.get("_valuation_source"):
             data["_valuation_source"] = mx_data["_valuation_source"]
 
+    used_wmshare = False
+    try:
+        from lib.providers import configured_order, try_chain
+        from lib.providers.research_contract import validate_valuation_contract
+        if ti.market in ("A", "H", "U") and configured_order("valuation"):
+            method = {"A": "fetch_valuation_a", "H": "fetch_valuation_hk", "U": "fetch_valuation_us"}[ti.market]
+            wm, _src = try_chain(method, "valuation", ti.market, code=ti.full,
+                                 validate=validate_valuation_contract)
+            for field in ("pe", "pb", "pe_quantile", "pb_quantile"):
+                if wm.get(field) not in (None, ""):
+                    data[field] = wm[field]
+            if isinstance(wm.get("pe_history"), list) and wm["pe_history"]:
+                data["pe_history"] = wm["pe_history"]
+            data["_valuation_source"] = "wmshare:indicator.get"
+            used_wmshare = True
+    except Exception:
+        pass
+
     return {
         "ticker": ti.full,
         "data": data,
         "source": "baidu:valuation + cninfo:industry_pe_ratio + simple_dcf"
-        + ("+mx_api" if "mx_api" in str(data.get("_valuation_source") or "") else ""),
+        + ("+mx_api" if "mx_api" in str(data.get("_valuation_source") or "") else "")
+        + ("+wmshare:indicator.get" if used_wmshare else ""),
         "fallback": False,
     }
 

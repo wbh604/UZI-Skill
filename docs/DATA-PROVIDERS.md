@@ -94,6 +94,21 @@ export UZI_PROVIDERS_KLINE=wmshare,akshare
 - 设置、调整或取消 provider 顺序会隔离 API 缓存、重新采集 K 线维度；如果相同配置下改变可用源/凭据，可用 `STOCK_NO_CACHE=1` 配合 `--no-resume` 重新取数。不会存储 API 密钥。
 - 本次验证使用离线 mock，未安装 SDK、未调用真实行情或消耗服务商额度。实时覆盖、跨市场数据准确性仍需用户自行核验。
 
+#### `wmshare` Phase 2 · 可选财务 / 估值源（A / HK / US，默认关闭）
+
+在 Phase 1 K 线之外，可按维度单独启用财务与估值；**不设置环境变量时不 import、不调用 wmshare，完全走原路径**。
+
+```bash
+export UZI_PROVIDERS_FINANCIALS=wmshare   # 财务（A/HK/US）
+export UZI_PROVIDERS_VALUATION=wmshare    # 估值（A/HK/US）
+# unset ... 恢复默认路径
+```
+
+- **Financials**：调用 `statements.indicators(symbol, years=6, period="annual")`（A/HK/US 宽表），映射到 `fetch_financials` 现有输出合同：`revenue_history` / `net_profit_history`（亿元）、`financial_years`、`roe_history`、`gross_margin_history`、`net_margin_history`、`revenue_growth_yoy`、`net_profit_growth_yoy`、`financial_health`（debt_ratio/current_ratio/roic 等）、`dupont`、`eps`/`bps`/`currency`；若宽表提供 `netCashFlowfromOperatingActivities` 则附 OCF，否则诚实缺失。空结果、非有限值、年度错序或合同不符会抛 `ProviderError` 并回退原 legacy 财务路径，不伪造 0。
+- **Valuation**：调用 `indicator.get` 预计算指标 `$PE_TTM_LAST` / `$PB_LAST` / `$PCT_PE_TTM_5Y_LAST` / `$PCT_PB_TTM_5Y_LAST`（A/HK/US），覆盖 `pe` / `pb` / `pe_quantile` / `pb_quantile`；A 股另取 `valuation.hist_stats(sym, "pe", "5y")` 的 series 降采样填充 `pe_history`（≤60 点）；`industry_pe` 与 DCF 仍走 UZI 原逻辑。失败保留 legacy 估值，不清空已有结果。
+- **成本提示（2026-12-31 实测估算）**：`statements.indicators` 3 年约 7,525 EC/票（5 年略增）；`indicator.get` ≈ 13 EC/指标（估值 4 项 ≈ 52 EC）；`valuation.hist_stats` 热缓存约 4–200 EC。按需启用，避免全市场批量循环。
+- **覆盖限制**：仅 Phase 2 范围（财报核心指标 + 估值），不接财报附注/公告文本/L2/分钟线；A 股 `statements.indicators` 未提供经营现金流字段时 `ocf_*` 缺失；HK/US 部分指标（如 ROIC/OCF）可能缺失，缺则留空或回退 legacy。财务/估值互不影响，可单独开启。
+
 ## 未实现但国内能用的 Providers
 
 按 ROI 排，想加随时欢迎 PR：
