@@ -8,6 +8,8 @@ BaoStock (http://baostock.com) 完全免费，需要 login()/logout()。
 from __future__ import annotations
 
 from . import Provider, register, ProviderError
+from .kline_contract import request_parameters, validate_rows
+from ..market_router import parse_ticker
 
 try:
     import baostock as bs  # type: ignore
@@ -62,8 +64,14 @@ class _BaostockProvider:
         except Exception as e:
             raise ProviderError(f"baostock.profit_data: {e}")
 
-    def fetch_kline_a(self, code: str, start: str = "2020-01-01") -> list[dict]:
-        """K 线 · query_history_k_data_plus."""
+    def fetch_kline_a(self, code: str, start: str = "2020-01-01", *, period: str = "daily", adjust: str = "qfq") -> list[dict]:
+        """K 线 · query_history_k_data_plus (daily only)."""
+        period, begin, end, adjust = request_parameters(period, start, adjust, "A")
+        ti = parse_ticker(str(code))
+        if ti.market != "A" or not ti.code.isdigit() or len(ti.code) != 6 or ti.exchange != parse_ticker(ti.code).exchange:
+            raise ProviderError("A-share code/exchange mismatch or unsupported index")
+        if period != "daily" or ti.exchange not in ("SH", "SZ"):
+            raise ProviderError("baostock adapter only supports SH/SZ daily K-line")
         if not _BS_OK:
             raise ProviderError("baostock 未安装")
         try:
@@ -72,9 +80,10 @@ class _BaostockProvider:
             rs = bs.query_history_k_data_plus(
                 bs_code,
                 "date,open,high,low,close,volume,amount,turn,pctChg",
-                start_date=start,
+                start_date=begin.isoformat(),
+                end_date=end.isoformat(),
                 frequency="d",
-                adjustflag="2",  # 前复权
+                adjustflag={"qfq": "2", "hfq": "1", "": "3"}[adjust],
             )
             rows = []
             while rs.error_code == "0" and rs.next():
@@ -85,14 +94,16 @@ class _BaostockProvider:
                     "high": float(row[2] or 0),
                     "low": float(row[3] or 0),
                     "close": float(row[4] or 0),
-                    "volume": float(row[5] or 0),
+                    "volume": float(row[5]) / 100 if row[5] else None,
                     "amount": float(row[6] or 0),
                     "turn": float(row[7] or 0),
                     "pct_chg": float(row[8] or 0),
                 })
-            return rows
+            if rs.error_code != "0":
+                raise ProviderError("baostock request failed")
+            return validate_rows(rows, begin, end)
         except Exception as e:
-            raise ProviderError(f"baostock.kline: {e}")
+            raise ProviderError(f"baostock.kline: {type(e).__name__}") from None
 
 
 register(_BaostockProvider())

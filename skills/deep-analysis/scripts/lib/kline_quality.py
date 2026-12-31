@@ -1,7 +1,9 @@
 """Normalize price bars before computing technical indicators or caching them."""
 from __future__ import annotations
 
+import hashlib
 import math
+import os
 
 _PRICES = {
     "开盘": ("开盘", "Open", "open"),
@@ -74,3 +76,21 @@ def usable_kline_snapshot(data) -> bool:
         return True
 
     return all(finite(data.get(field)) for field in ("indicators", "kline_stats", "ma20_60d", "ma60_60d", "close_60d"))
+
+
+def configured_kline_order() -> str:
+    """Canonical explicit provider order, empty for the legacy default route."""
+    return ",".join(dict.fromkeys(
+        name.strip().lower() for name in os.environ.get("UZI_PROVIDERS_KLINE", "").split(",")
+        if name.strip()
+    ))
+
+
+def kline_provider_signature() -> str:
+    order = configured_kline_order()
+    return hashlib.sha256(order.encode()).hexdigest()[:20] if order else ""
+
+
+def resume_matches_kline_provider(data) -> bool:
+    """Old snapshots without a marker belong to the default path."""
+    return isinstance(data, dict) and data.get("_kline_provider_config", "") == kline_provider_signature()

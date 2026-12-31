@@ -15,7 +15,10 @@ Tushare Pro (https://tushare.pro) 是 A 股最专业的官方 API 之一：
 from __future__ import annotations
 
 import os
+import math
 from . import Provider, register, ProviderError
+from .kline_contract import request_parameters, validate_rows
+from ..market_router import parse_ticker
 
 try:
     import tushare as ts  # type: ignore
@@ -94,26 +97,34 @@ class _TushareProvider:
         pro.daily 给未复权价 + adj_factor；我们做后复权/前复权的朴素还原。
         字段统一成 data_sources 链里的中文列名，和 akshare 保持一致。
         """
+        period, begin, end, adjust = request_parameters(period, start, adjust, "A")
+        ti = parse_ticker(str(code))
+        if ti.market != "A" or not ti.code.isdigit() or len(ti.code) != 6 or ti.exchange != parse_ticker(ti.code).exchange:
+            raise ProviderError("A-share code/exchange mismatch or unsupported index")
+        if period != "daily":
+            raise ProviderError("tushare adapter only supports daily K-line")
         try:
             pro = self._get_pro()
             ts_code = self._ts_code(code)
-            # 取日线（未复权）
-            df = pro.daily(ts_code=ts_code, start_date=start)
+            start = begin.strftime("%Y%m%d")
+            df = pro.daily(ts_code=ts_code, start_date=start, end_date=end.strftime("%Y%m%d"))
             if df is None or df.empty:
                 raise ProviderError("tushare.daily empty")
-            # qfq 处理：拉 adj_factor 做前复权
-            if adjust == "qfq":
-                try:
-                    adj = pro.adj_factor(ts_code=ts_code, start_date=start)
-                    if adj is not None and not adj.empty:
-                        latest_factor = float(adj.iloc[0]["adj_factor"])
-                        df = df.merge(adj[["trade_date", "adj_factor"]], on="trade_date", how="left")
-                        ratio = df["adj_factor"] / latest_factor
-                        for col in ("open", "high", "low", "close", "pre_close"):
-                            if col in df.columns:
-                                df[col] = df[col] * ratio
-                except Exception:
-                    pass  # 复权失败就返回未复权
+            if adjust:
+                adj = pro.adj_factor(ts_code=ts_code, start_date=start, end_date=end.strftime("%Y%m%d"))
+                if adj is None or adj.empty or adj["trade_date"].duplicated().any():
+                    raise ProviderError("missing or duplicate adjustment factors")
+                adj = adj.sort_values("trade_date")
+                df = df.merge(adj[["trade_date", "adj_factor"]], on="trade_date", how="left")
+                if not df["adj_factor"].map(lambda x: math.isfinite(float(x)) and float(x) > 0).all():
+                    raise ProviderError("missing or invalid adjustment factors")
+                latest_factor = float(adj.iloc[-1]["adj_factor"])
+                if not math.isfinite(latest_factor) or latest_factor <= 0:
+                    raise ProviderError("invalid latest adjustment factor")
+                ratio = df["adj_factor"] / latest_factor if adjust == "qfq" else df["adj_factor"]
+                for col in ("open", "high", "low", "close", "pre_close"):
+                    if col in df.columns:
+                        df[col] = df[col] * ratio
             rows = []
             for _, r in df.sort_values("trade_date").iterrows():
                 rows.append({
@@ -123,14 +134,14 @@ class _TushareProvider:
                     "最高": float(r.get("high", 0) or 0),
                     "最低": float(r.get("low", 0) or 0),
                     "成交量": float(r.get("vol", 0) or 0),
-                    "成交额": float(r.get("amount", 0) or 0),
+                    "成交额": float(r["amount"]) * 1000 if r.get("amount") is not None else None,
                     "涨跌幅": float(r.get("pct_chg", 0) or 0),
                 })
-            return rows
+            return validate_rows(rows, begin, end)
         except ProviderError:
             raise
         except Exception as e:
-            raise ProviderError(f"tushare.kline: {e}")
+            raise ProviderError(f"tushare.kline: {type(e).__name__}") from None
 
     def fetch_top10_holders(self, code: str) -> list[dict]:
         """前十大流通股东."""

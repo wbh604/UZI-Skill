@@ -281,6 +281,9 @@ def main(ticker: str) -> dict:
                      "No valid K-line bars")
         return {"ticker": ti.full, "data": {}, "source": "kline", "fallback": True, "error": error}
     indicators = compute_indicators(klines)
+    from lib.kline_quality import kline_provider_signature
+    config = kline_provider_signature()
+    provider = klines[0].get("_kline_source")
     chips = fetch_chip_distribution(ti)
     viz_shape = _extract_for_viz(klines)
 
@@ -298,6 +301,8 @@ def main(ticker: str) -> dict:
         "ticker": ti.full,
         "data": {
             "kline_count": len(klines),
+            "_kline_provider_config": config,
+            **({"_kline_source": provider} if provider else {}),
             "indicators": indicators,
             "stage": stage_label,
             "ma_align": ma_align,
@@ -306,7 +311,7 @@ def main(ticker: str) -> dict:
             "chip_distribution": chips,
             **viz_shape,
         },
-        "source": "akshare:stock_zh_a_hist + stock_cyq_em (+ 6 path fallback chain)",
+        "source": f"kline:{provider}" if provider else "legacy kline source chain",
         "fallback": False,
     }
 

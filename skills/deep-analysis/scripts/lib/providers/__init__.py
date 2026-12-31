@@ -80,7 +80,7 @@ def list_providers(market: str | None = None, available_only: bool = False) -> l
     return out
 
 
-def get_provider_chain(dim: str, market: str = "A") -> list[Provider]:
+def get_provider_chain(dim: str, market: str = "A", *, append_fallbacks=()) -> list[Provider]:
     """返回一个给定维度+市场的 provider 优先级链.
 
     优先级 = UZI_PROVIDERS_<DIM> env （逗号分隔 id）> 内置默认顺序
@@ -90,15 +90,18 @@ def get_provider_chain(dim: str, market: str = "A") -> list[Provider]:
     env_key = f"UZI_PROVIDERS_{dim.upper()}"
     env_val = os.environ.get(env_key)
     if env_val:
-        order = [x.strip() for x in env_val.split(",") if x.strip()]
+        order = [x.strip().lower() for x in env_val.split(",") if x.strip()]
     else:
         order = default_order
 
     chain: list[Provider] = []
-    for name in order:
+    for name in dict.fromkeys([*order, *append_fallbacks]):
         p = _REGISTRY.get(name)
-        if p and market in p.markets and p.is_available():
-            chain.append(p)
+        try:
+            if p and market in p.markets and p.is_available():
+                chain.append(p)
+        except Exception:
+            continue
     return chain
 
 
@@ -107,6 +110,8 @@ def try_chain(
     dim: str,
     market: str = "A",
     *args,
+    validate=None,
+    append_fallbacks=(),
     **kwargs,
 ) -> tuple[Any, str]:
     """按 provider 优先级链依次调用 `method`，返回 (data, provider_name).
@@ -129,7 +134,7 @@ def try_chain(
     Raises:
       ProviderError: 所有可用 provider 都失败（附最后一个错误）
     """
-    chain = get_provider_chain(dim, market)
+    chain = get_provider_chain(dim, market, append_fallbacks=append_fallbacks)
     if not chain:
         raise ProviderError(f"[{dim}/{market}] 无可用 provider（检查 TUSHARE_TOKEN / pip install）")
     errors: list[str] = []
@@ -140,6 +145,8 @@ def try_chain(
             continue
         try:
             data = fn(*args, **kwargs)
+            if validate is not None:
+                data = validate(data)
             return data, p.name
         except ProviderError as e:
             errors.append(f"{p.name}: {e}")
@@ -191,6 +198,11 @@ def _auto_register():
         pass
     try:
         from . import direct_http_provider  # noqa
+    except Exception:
+        pass
+
+    try:
+        from . import wmshare_provider  # noqa
     except Exception:
         pass
 
