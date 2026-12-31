@@ -833,32 +833,63 @@ def _fetch_us(ti) -> dict:
         return {}
 
 
+def _fetch_via_wmshare(ti) -> tuple[dict, str]:
+    from lib.providers import try_chain
+    from lib.providers.research_contract import validate_financials_contract
+
+    method = {"A": "fetch_financials_a", "H": "fetch_financials_hk", "U": "fetch_financials_us"}[ti.market]
+    return try_chain(method, "financials", ti.market, code=ti.full,
+                     validate=validate_financials_contract)
+
+
 def main(ticker: str) -> dict:
     ti = parse_ticker(ticker)
+    data = None
+    wmshare_source = None
+    wmshare_error = None
     try:
-        if ti.market == "A":
-            data = _fetch_a_share(ti)
-        elif ti.market not in ("A", "H"):
-            data = _fetch_us(ti)
-        elif ti.market == "H":
-            data = _fetch_hk(ti)
-        else:
+        from lib.providers import configured_order
+        if ti.market in ("A", "H", "U") and configured_order("financials"):
+            try:
+                data, wmshare_source = _fetch_via_wmshare(ti)
+            except Exception as e:
+                wmshare_error = f"{type(e).__name__}: {e}"[:160]
+                data = None
+    except Exception:
+        data = None
+    if data is None:
+        try:
+            if ti.market == "A":
+                data = _fetch_a_share(ti)
+            elif ti.market not in ("A", "H"):
+                data = _fetch_us(ti)
+            elif ti.market == "H":
+                data = _fetch_hk(ti)
+            else:
+                data = {}
+            error = None
+        except Exception as e:
             data = {}
+            error = f"{type(e).__name__}: {e}"
+            traceback.print_exc(file=sys.stderr)
+    else:
         error = None
-    except Exception as e:
-        data = {}
-        error = f"{type(e).__name__}: {e}"
-        traceback.print_exc(file=sys.stderr)
 
     source_by_market = {
         "A": "akshare:stock_financial_abstract + indicator + cash_flow + dividend_detail",
         "H": "akshare:stock_financial_hk_report_em",
         "U": "yfinance:financials + quarterly_financials + balance_sheet + info",
     }
+    if wmshare_source:
+        source = f"wmshare:{data.get('_wmshare_source', wmshare_source)}" if isinstance(data, dict) else f"wmshare:{wmshare_source}"
+    else:
+        source = source_by_market.get(ti.market, "unknown")
+    if wmshare_error and not data:
+        error = (error + "; " if error else "") + f"wmshare fallback: {wmshare_error}"
     return {
         "ticker": ti.full,
         "data": data,
-        "source": source_by_market.get(ti.market, "unknown"),
+        "source": source,
         "fallback": not bool(data),
         "error": error,
     }
